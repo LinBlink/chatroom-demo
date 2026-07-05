@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>聊天室测试页</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7/bundles/stomp.umd.min.js"></script>
+    <style>
+        body { font-family: sans-serif; max-width: 960px; margin: 20px auto; padding: 0 16px; }
+        section { border: 1px solid #ccc; border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; }
+        h2 { margin-top: 0; font-size: 16px; }
+        input, textarea { padding: 4px 6px; margin: 2px 0; }
+        button { padding: 4px 10px; margin: 2px 4px 2px 0; cursor: pointer; }
+        table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+        th, td { border: 1px solid #ddd; padding: 4px 8px; font-size: 13px; text-align: left; }
+        #log { list-style: none; padding: 0; max-height: 200px; overflow-y: auto; border: 1px solid #eee; }
+        #log li { padding: 2px 6px; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
+        .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+        .status-ok { color: green; }
+        .status-fail { color: red; }
+        pre { background: #f7f7f7; padding: 8px; overflow-x: auto; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+<h1>聊天室后端测试页</h1>
+
+<section id="auth-section">
+    <h2>1. 注册 / 登录 / 刷新 Token（POST /user/register, /user/login, /user/refresh）</h2>
+    <div class="row">
+        <input id="reg-username" placeholder="用户名"/>
+        <input id="reg-password" placeholder="密码（6-20位）" type="password"/>
+        <input id="reg-avatar" placeholder="头像URL（可选）"/>
+        <button onclick="register()">注册</button>
+        <button onclick="login()">登录</button>
+        <button onclick="refreshToken()">刷新 Token</button>
+    </div>
+    <div id="auth-status"></div>
+    <pre id="token-display">尚未登录</pre>
+</section>
+
+<section id="ws-section">
+    <h2>2. WebSocket 连接（STOMP over SockJS, /ws?token=...）</h2>
+    <div class="row">
+        <button onclick="connectWs()">连接 WebSocket</button>
+        <button onclick="disconnectWs()">断开连接</button>
+        <span id="ws-status">未连接</span>
+    </div>
+</section>
+
+<section id="chat-section">
+    <h2>3. 发送消息（STOMP /app/chat.send，广播 + 异步入库）</h2>
+    <div class="row">
+        <input id="msg-input" placeholder="输入消息内容" style="flex:1;"/>
+        <button onclick="sendMessage()">发送</button>
+    </div>
+    <p style="font-size:12px;color:#666;">心跳每 15 秒自动发送一次（/app/heartbeat），连接成功后自动启动，不需要手动操作。</p>
+    <ul id="log"></ul>
+</section>
+
+<section id="online-section">
+    <h2>4. 在线用户列表（GET /user/online）</h2>
+    <div class="row">
+        <button onclick="fetchOnlineStatus()">刷新在线列表</button>
+    </div>
+    <div id="online-result"></div>
+</section>
+
+<section id="history-section">
+    <h2>5. 查询历史消息（POST /message，分页 + 时间范围过滤）</h2>
+    <div class="row">
+        <input id="q-pageNo" placeholder="pageNo" value="1" style="width:60px;"/>
+        <input id="q-pageSize" placeholder="pageSize" value="10" style="width:60px;"/>
+        <input id="q-timeBegin" placeholder="timeBegin (yyyy-MM-ddTHH:mm:ss)" style="width:200px;"/>
+        <input id="q-timeEnd" placeholder="timeEnd (yyyy-MM-ddTHH:mm:ss)" style="width:200px;"/>
+        <label><input type="checkbox" id="q-timeAsc"/> 按时间升序</label>
+        <button onclick="queryHistory()">查询</button>
+    </div>
+    <div id="history-result"></div>
+</section>
+
+<script>
+    let stompClient = null;
+    let accessToken = null;
+    let refreshTokenValue = null;
+
+    function log(text) {
+        const li = document.createElement('li');
+        li.textContent = text;
+        document.getElementById('log').prepend(li);
+    }
+
+    function setAuthStatus(text, ok) {
+        const el = document.getElementById('auth-status');
+        el.textContent = text;
+        el.className = ok ? 'status-ok' : 'status-fail';
+    }
+
+    function showTokens() {
+        document.getElementById('token-display').textContent =
+            accessToken
+                ? `accessToken:\n${accessToken}\n\nrefreshToken:\n${refreshTokenValue}`
+                : '尚未登录';
+    }
+
+    // ---------- 1. 注册 / 登录 / 刷新 ----------
+
+    async function register() {
+        const username = document.getElementById('reg-username').value;
+        const password = document.getElementById('reg-password').value;
+        const avatarUrl = document.getElementById('reg-avatar').value;
+
+        const resp = await fetch('/user/register', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({username, password, avatarUrl})
+        });
+        const result = await resp.json();
+
+        if (result.code !== 200) {
+            setAuthStatus('注册失败: ' + result.message, false);
+            return;
+        }
+        applyTokens(result.data);
+        setAuthStatus('注册成功，已自动登录', true);
+    }
+
+    async function login() {
+        const username = document.getElementById('reg-username').value;
+        const password = document.getElementById('reg-password').value;
+
+        const resp = await fetch('/user/login', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({username, password})
+        });
+        const result = await resp.json();
+
+        if (result.code !== 200) {
+            setAuthStatus('登录失败: ' + result.message, false);
+            return;
+        }
+        applyTokens(result.data);
+        setAuthStatus('登录成功', true);
+    }
+
+    async function refreshToken() {
+        if (!refreshTokenValue) {
+            setAuthStatus('还没有 refreshToken，先登录一次', false);
+            return;
+        }
+        const resp = await fetch('/user/refresh', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({refreshToken: refreshTokenValue})
+        });
+        const result = await resp.json();
+
+        if (result.code !== 200) {
+            setAuthStatus('刷新失败: ' + result.message, false);
+            return;
+        }
+        applyTokens(result.data);
+        setAuthStatus('Token 刷新成功', true);
+    }
+
+    function applyTokens(data) {
+        accessToken = data.accessToken;
+        refreshTokenValue = data.refreshToken;
+        showTokens();
+    }
+
+    function authHeaders() {
+        return accessToken ? {'Authorization': 'Bearer ' + accessToken} : {};
+    }
+
+    // ---------- 2. WebSocket 连接 ----------
+
+    function connectWs() {
+        if (!accessToken) {
+            document.getElementById('ws-status').textContent = '请先登录，拿到 token 才能连接';
+            return;
+        }
+        const socket = new SockJS('/ws?token=' + accessToken);
+        stompClient = new StompJs.Client({
+            webSocketFactory: () => socket,
+            onConnect: () => {
+                document.getElementById('ws-status').textContent = '已连接';
+                log('[系统] WebSocket 连接成功');
+
+                stompClient.subscribe('/topic/chat', (message) => {
+                    const body = JSON.parse(message.body);
+                    log(`${body.sender}: ${body.content}`);
+                });
+
+                // 心跳，仅在连接成功后启动
+                stompClient.heartbeatTimer = setInterval(() => {
+                    stompClient.publish({destination: '/app/heartbeat', body: ''});
+                }, 15000);
+            },
+            onStompError: (frame) => {
+                log('[系统] STOMP 错误: ' + frame.headers['message']);
+            },
+            onWebSocketClose: () => {
+                document.getElementById('ws-status').textContent = '连接已关闭';
+            }
+        });
+        stompClient.activate();
+    }
+
+    function disconnectWs() {
+        if (stompClient) {
+            if (stompClient.heartbeatTimer) {
+                clearInterval(stompClient.heartbeatTimer);
+            }
+            stompClient.deactivate();
+            document.getElementById('ws-status').textContent = '已手动断开';
+            log('[系统] 已手动断开 WebSocket');
+        }
+    }
+
+    // ---------- 3. 发送消息 ----------
+
+    function sendMessage() {
+        if (!stompClient || !stompClient.connected) {
+            log('[系统] 尚未连接 WebSocket，无法发送');
+            return;
+        }
+        const content = document.getElementById('msg-input').value;
+        if (!content) return;
+        stompClient.publish({
+            destination: '/app/chat.send',
+            body: JSON.stringify({content})
+        });
+        document.getElementById('msg-input').value = '';
+    }
+
+    // ---------- 4. 在线用户列表 ----------
+
+    async function fetchOnlineStatus() {
+        const resp = await fetch('/user/user/online', {
+            headers: authHeaders()
+        });
+        const result = await resp.json();
+        const el = document.getElementById('online-result');
+
+        if (result.code !== 200) {
+            el.textContent = '查询失败: ' + result.message;
+            return;
+        }
+        const vo = result.data;
+        el.innerHTML = `<p>当前在线人数: ${vo.total}</p><p>${(vo.usernames || []).join(', ') || '（无）'}</p>`;
+    }
+
+    // ---------- 5. 查询历史消息 ----------
+
+    async function queryHistory() {
+        const pageNo = Number(document.getElementById('q-pageNo').value) || 1;
+        const pageSize = Number(document.getElementById('q-pageSize').value) || 10;
+        const timeBegin = document.getElementById('q-timeBegin').value || null;
+        const timeEnd = document.getElementById('q-timeEnd').value || null;
+        const timeAsc = document.getElementById('q-timeAsc').checked;
+
+        const resp = await fetch('/message', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', ...authHeaders()},
+            body: JSON.stringify({pageNo, pageSize, timeBegin, timeEnd, timeAsc})
+        });
+        const result = await resp.json();
+        const el = document.getElementById('history-result');
+
+        if (result.code !== 200) {
+            el.textContent = '查询失败: ' + result.message;
+            return;
+        }
+
+        const page = result.data;
+        let html = `<p>总条数: ${page.total}</p><table><tr><th>id</th><th>senderId</th><th>content</th><th>createdAt</th></tr>`;
+        for (const m of page.records) {
+            html += `<tr><td>${m.id}</td><td>${m.senderId}</td><td>${m.content}</td><td>${m.createdAt}</td></tr>`;
+        }
+        html += '</table>';
+        el.innerHTML = html;
+    }
+</script>
+</body>
+</html>
