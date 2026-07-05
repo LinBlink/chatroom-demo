@@ -7,7 +7,10 @@ import my.test.chatroombackend.mq.config.RabbitMQConfig;
 import my.test.chatroombackend.service.IMessageService;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+
+import static my.test.chatroombackend.constants.RedisConstants.MESSAGE_EXISTS_KEY;
 
 /**
  * @description:
@@ -20,6 +23,7 @@ import org.springframework.stereotype.Component;
 public class ChatMessageConsumer {
 
     private final IMessageService messageService;
+    private final StringRedisTemplate redisTemplate;
 
     @RabbitListener(
             queues = RabbitMQConfig.CHAT_QUEUE,
@@ -30,8 +34,15 @@ public class ChatMessageConsumer {
         log.info("正常处理消息");
         try {
             messageService.save(message);
+
+            // 能走到下面这一步表示save成功
+            // 返回 true 表示设置成功，反之为 false
+            Boolean setSuccess = redisTemplate.opsForValue()
+                    .setIfAbsent(MESSAGE_EXISTS_KEY + ":" + message.getMessageId() , "EXIST");
+            if (setSuccess == null || !setSuccess  ) {
+                log.info("有相同消息到来");
+            }
         } catch (DuplicateKeyException e) {
-            // 说明 数据存入成功了
             log.info("有相同消息到来，消息重复");
         }
     }
