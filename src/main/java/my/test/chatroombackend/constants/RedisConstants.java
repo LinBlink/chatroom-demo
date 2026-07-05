@@ -17,5 +17,6 @@ public class RedisConstants {
 
     // MESSAGES
     public static final String MESSAGE_EXISTS_KEY = "message:exist";
+    public static final int MESSAGE_TTL_S = 100;
 
 }

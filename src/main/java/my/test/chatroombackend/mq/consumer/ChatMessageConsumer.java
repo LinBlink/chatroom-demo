@@ -10,7 +10,9 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-import static my.test.chatroombackend.constants.RedisConstants.MESSAGE_EXISTS_KEY;
+import java.time.Duration;
+
+import static my.test.chatroombackend.constants.RedisConstants.*;
 
 /**
  * @description:
@@ -33,15 +35,30 @@ public class ChatMessageConsumer {
         // 完善幂等性
         log.info("正常处理消息");
         try {
+
+            // 先检查 SETNX 有没有值，如果有了，就说明入库成功，直接返回
+            String setValue = redisTemplate.opsForValue().get(MESSAGE_EXISTS_KEY + ":" + message.getMessageId());
+
+            if("EXIST".equals(setValue)){
+                return;
+            }
+
+
             messageService.save(message);
 
+            // 如果没有值，就执行 SETNX
             // 能走到下面这一步表示save成功
             // 返回 true 表示设置成功，反之为 false
-            Boolean setSuccess = redisTemplate.opsForValue()
-                    .setIfAbsent(MESSAGE_EXISTS_KEY + ":" + message.getMessageId() , "EXIST");
-            if (setSuccess == null || !setSuccess  ) {
-                log.info("有相同消息到来");
-            }
+            redisTemplate.opsForValue()
+                    .setIfAbsent(
+                            MESSAGE_EXISTS_KEY + ":" + message.getMessageId() ,
+                            "EXIST",
+                            Duration.ofSeconds(
+                                    MESSAGE_TTL_S
+                                    // 这个值要怎么取？我不会
+                            )
+                    );
+
         } catch (DuplicateKeyException e) {
             log.info("有相同消息到来，消息重复");
         }

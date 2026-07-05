@@ -57,30 +57,33 @@ my.test.chatroombackend
 7. WebSocket + STOMP(握手认证 `HandshakeInterceptor`+`HandshakeHandler`、`SockJS` 与 Spring Security 拦截 `/ws/**` 的坑)
 8. 消息持久化(`message` 表设计、分页查询接口)
 9. Redis 在线用户状态(Hash 计数处理正常断连、心跳+TTL 兜底崩溃场景、两者取并集、`StringRedisTemplate` 一致性、`KEYS` vs `SCAN`)
-10. **RabbitMQ(进行中,见下方"当前进度")**
+10. RabbitMQ 死信队列(DLQ)+ 重试(`RabbitMQConfig` 队列/交换机/DLX、`MultiRetryConfig` 指数退避 + `RejectAndDontRequeueRecoverer` 耗尽转死信、`Jackson2JsonMessageConverter`、重试次数=`maxAttempts` 的验证方法)——已讲完跑通
+11. **消息幂等(进行中,见下方"当前进度")**
 
 已知遗留的真实 bug(截至上次检查):`UserController.getOnlineStatus()` 路径重复问题——**已由用户修复**(确认过 `@GetMapping("/online")`,`test.html` 也同步改过)。
 
-## 当前进度:RabbitMQ 死信队列(DLQ)+ 重试,进行到验证阶段
+## 当前进度:消息幂等(两层幂等),接近闭环,只差一处小清理
 
-学生已经实现:
-- `RabbitMQConfig`:`chat.message.queue`(带 `x-dead-letter-exchange`/`x-dead-letter-routing-key` 参数)、死信交换机/队列、`Jackson2JsonMessageConverter`(避免 Java 原生序列化的坑,这个是上一轮作业已经修过的)
-- `MultiRetryConfig`:`RetryOperationsInterceptor`(`stateless()`,`maxAttempts(5)`,`backOffOptions(1000, 2.0, 10000)` 指数退避,`RejectAndDontRequeueRecoverer` 耗尽后转死信)+ 对应的 `chatMessageContainerFactory`
-- `ChatMessageConsumer`:`handleMessage` 用这个 containerFactory;另有 `handleFailedMessage` 监听死信队列
+DLQ + 重试那部分已经讲完跑通(见上方第 10 条),重试次数验证的疑问也解决了。之后转入**消息幂等**,用户明确选了"把幂等这个话题深入一层(DB 唯一索引 vs Redis 前置去重的分层)",不做多房间。
 
-**上一个未解决的问题(新模型接手后第一件事应该跟进):** 学生做了个测试——在 `handleMessage` 里故意 `log.info(...)` 后紧接着 `throw new RuntimeException(...)`,想验证重试是否真的按 1s/2s/4s/8s 退避执行了 5 次。他反馈"看不到 log.info,直接等十秒看到了 log.error"。
+已经建立的设计(**两层幂等**,学生已理解并实现):
+- **幂等键 `messageId`**:已给 `Message` po 加了 `String messageId` 字段,由**生产者端**在 `ChatController.sendMessage()` 里 `UUID.randomUUID()` 生成(强调过:必须生产端生成,重投用的是同一条 body,messageId 不变才认得出重复;放消费端生成就废了)。
+- **DB 唯一索引(兜底/正确性)**:`message` 表 `message_id` 列**已确认建了唯一索引**(用户已确认)。消费端 `save()` 撞唯一索引抛 `DuplicateKeyException` 被 catch,是保证"绝对不重复"的最终防线。
+- **Redis 前置去重(性能/保护 DB)**:`ChatMessageConsumer.handleMessage` 里,进来先 `GET message:exists:{messageId}`,是 `"EXIST"` 就直接 return;否则 `save()`,**save 成功之后**再写这个 key(带 TTL)。key 语义是"我已处理完它了",不是"我见过它"。
 
-已经给出的分析和引导(还没有得到学生的回复,需要跟进):
-1. 退避时间总和(1+2+4+8=15秒)跟他说的"十秒"在同一数量级,大概率重试机制本身是正常工作的。
-2. 让他不要凭印象判断,而是**去控制台/日志文件里搜索关键字 `"Chat队列正常处理消息"` 数一下实际打印了几次**,应该等于 `maxAttempts`(5次)。
-3. 提醒他检查 IDE 控制台是否有日志级别过滤器(比如 IntelliJ Run 窗口右上角的级别下拉框被调到了 WARN/ERROR,导致 INFO 级别日志不显示,这是纯 IDE UI 问题,不是代码问题)。
-4. `application.yaml` 里 `logging.level.root: info`,root 级别本身没有被调高,不是全局配置问题。
+讲透的几个面试点(已讲完):
+1. 为什么光有唯一索引不够——重复流量(重试风暴)会全砸到 DB;Redis 在前面挡掉绝大多数重复,保护 DB。
+2. 为什么 Redis 不能单独做最终防线——有 TTL、会丢 key、会宕机,不能把"绝不重复"押在缓存上。所以 Redis 快但不可靠(做前置),DB 慢但可靠(做兜底),两者分工。
+3. **写 key 必须放在 `save()` 成功之后**(学生做对了)。反例(一进方法就写 key → save 失败要重试 → key 把重投的消息永久挡死 → 丢消息)是这节的核心陷阱。
+4. **TTL 是"性能旋钮"不是"正确性旋钮"**:因为有 DB 兜底,TTL 设太短最多是多打一次 DB,绝不会导致重复/丢失;取值盖住"最长可能的重投窗口 + 余量"即可,demo 给几分钟~1 小时都合理,别设永久。(学生原本不会取 TTL,这条是重点讲的。)
 
-**新模型接手后,先问学生"数出来的 log.info 次数是多少"这个问题的答案**,再继续判断重试机制是否真的按预期工作,然后再决定要不要继续深入 DLQ 相关的其他话题(比如死信队列里消息的人工处理策略、监控告警等),或者转向其他方向。
+**还剩一处小清理(下节课接着做):** 学生底部写 key 用的是 `setIfAbsent`(SETNX)并判断返回值 `if (setSuccess == null || !setSuccess) log.info("有相同消息到来")`。已指出这是**冗余且误导**——这行只在 GET 判非重复 + save 成功后才执行,SETNX 的抢占语义在"后置打标记"设计里用不上,那个 if 分支几乎不会进、且日志文案不准。建议改成普通 `set(key, "EXIST", ttl)`。**新会话接手后:确认学生是否已把这处改成普通 `set`,改完幂等这块就闭环了。**
 
-## 下节课方向:待用户选择,尚未决定
+另外顺带提过、但用户已明确**不做**的:把这套两层幂等整理进 `docs/聊天室构建.md` 第十章(用户说笔记先不建,只维护本 handoff)。所以 `聊天室构建.md` 目前仍停在第九章,RabbitMQ/幂等都没进笔记,这是用户有意为之,不是遗漏。
 
-之前问过用户"RabbitMQ 死信队列 / 消息幂等性 / 多房间支持 / 其他后端面试高频话题(分库分表、限流降级、分布式事务等)"这几个方向,当时用户没有回应(可能离开了),我按默认判断选择了继续 DLQ 这个话题。**新会话开始时,可以先确认一下学生这次是否还是想继续 DLQ 的深入内容,还是切到其他方向**,不要假设。
+## 下节课方向:幂等清理收尾后,待用户选择
+
+幂等这块清理完就闭环了。之后方向没定,用户上次在两个里选了 A(深入幂等),多房间(B)搁置。可续的方向:多房间/多频道支持、其他后端面试高频话题(分库分表、限流降级、分布式事务等)。**新会话别假设,先确认学生要往哪走。**
 
 ## 其他约定/背景
 
