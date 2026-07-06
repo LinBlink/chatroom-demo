@@ -14,4 +14,5 @@ public class ChatMessageDTO {
 
     private String sender;
     private String content;
+    private Long roomId;
 }

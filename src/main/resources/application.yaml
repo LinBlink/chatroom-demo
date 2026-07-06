@@ -18,6 +18,7 @@ spring:
     username: ${COMMON_USER_NAME}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
+
   data:
     redis:
       host: localhost
@@ -28,7 +29,6 @@ spring:
     port: 5672
     password: ${COMMON_USER_PASSWORD}
     username: ${COMMON_USER_NAME}
-
 
 mybatis-plus:
   configuration:

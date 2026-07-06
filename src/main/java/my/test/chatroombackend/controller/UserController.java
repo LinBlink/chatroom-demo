@@ -1,6 +1,7 @@
 package my.test.chatroombackend.controller;
 
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import my.test.chatroombackend.entity.dto.RefreshTokenDTO;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/user")
 @RequiredArgsConstructor
+@Tag(name = "用户控制器")
 public class UserController {
 
     private final IUserService userService;

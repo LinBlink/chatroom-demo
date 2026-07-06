@@ -19,7 +19,11 @@ import org.springframework.retry.interceptor.RetryOperationsInterceptor;
 @RequiredArgsConstructor
 public class MultiRetryConfig {
 
+
+    // ================= jackson2JsonMessageConverter =================
+
     private final MessageConverter jackson2JsonMessageConverter;
+
 
     @Bean
     public RetryOperationsInterceptor retryOperationsInterceptorChatMessage(){

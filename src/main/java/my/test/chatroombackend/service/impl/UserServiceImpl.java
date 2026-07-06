@@ -15,13 +15,10 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
-import static my.test.chatroombackend.constants.RedisConstants.ONLINE_HEARTBEAT_KEY;
-import static my.test.chatroombackend.constants.RedisConstants.ONLINE_USERS_COUNT_KEY;
+import static my.test.chatroombackend.constants.RedisConstants.*;
 
 /**
  * <p>
@@ -99,10 +96,39 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
             throw new UserBusinessException("用户名为空");
         }
 
-        return lambdaQuery().eq(
-                User::getUsername,
-                username
-        ).one().getId();
+        String key = USERNAME_KEY ;
+
+        // 先查redis缓存，缓存没命中查DB然后存缓存
+        String userIdStr = (String)redisTemplate.opsForHash()
+                .get(
+                        key,
+                        username
+                );
+
+        Long userId;
+
+        if (
+                // 空判断和数字判断一起写
+                !StrUtil.isNumeric(userIdStr)
+        ) {
+
+            userId = lambdaQuery().eq(
+                    User::getUsername,
+                    username
+            ).one().getId();
+
+            redisTemplate.opsForHash()
+                    .put(
+                            key,
+                            username,
+                            String.valueOf(userId)
+                    );
+
+            return userId;
+        }
+
+        return Long.valueOf( userIdStr );
+
     }
 
     @Override
@@ -134,6 +160,68 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         vo.setUsernames( new ArrayList<>(allOnlineSet));
 
         return vo;
+    }
+
+    @Override
+    public String getUsernameById(Long userId) {
+
+        if (userId == null) {
+            return null;
+        }
+
+        String key = USERID_KEY ;
+
+        // 先查redis缓存，缓存没命中查DB然后存缓存
+        String username = (String)redisTemplate.opsForHash()
+                .get(
+                        key,
+                        String.valueOf( userId )
+                );
+
+        if (
+                username == null || StrUtil.isBlank(username)
+        ) {
+
+            username = lambdaQuery().eq(
+                    User::getId,
+                    userId
+            ).one().getUsername();
+
+            redisTemplate.opsForHash()
+                    .put(
+                            key,
+                            String.valueOf(userId),
+                            username
+                    );
+
+            return username;
+        }
+
+        return username;
+    }
+
+    @Override
+    public Map<Long,String> getUsernamesByIds(List<Long> userIdList) {
+
+        if (userIdList.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        return lambdaQuery().select(
+                        User::getUsername,
+                        User::getId
+                )
+                .in(
+                        User::getId,
+                        userIdList
+                ).list().stream()
+                .collect(
+                        Collectors.toMap(
+                                User::getId,
+                                User::getUsername
+                        )
+                );
+
     }
 
 

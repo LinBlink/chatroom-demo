@@ -34,6 +34,8 @@ public class Message implements Serializable {
 
     private Long senderId;
 
+    private Long roomId;
+
     private String content;
 
     /**

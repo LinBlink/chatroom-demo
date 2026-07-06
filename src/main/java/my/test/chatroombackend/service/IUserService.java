@@ -7,6 +7,9 @@ import com.baomidou.mybatisplus.extension.service.IService;
 import my.test.chatroombackend.entity.vo.OnlineStatusVO;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * <p>
  *  服务类
@@ -27,4 +30,8 @@ public interface IUserService extends IService<User> {
 
     OnlineStatusVO getOnlineStatus();
 
+
+    String getUsernameById(Long aLong);
+
+    Map<Long,String> getUsernamesByIds(List<Long> userIdList);
 }

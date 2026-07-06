@@ -24,6 +24,11 @@ public class MessageQueryDTO {
     private LocalDateTime timeEnd;
 
     /**
+     * 根据房间号找
+     */
+    private Long roomId;
+
+    /**
      * 根据时间升序还是降序
      */
     private Boolean timeAsc = false;

@@ -18,6 +18,8 @@ import java.util.Map;
 @Component
 public class CustomHandshakeHandler extends DefaultHandshakeHandler {
 
+    // Handshake 时将HTTP的字段存入 WebSocket 专用 Principal
+
     @Nullable
     @Override
     protected Principal determineUser(ServerHttpRequest request, WebSocketHandler wsHandler, Map<String, Object> attributes) {

@@ -1,9 +1,11 @@
 package my.test.chatroombackend.controller;
 
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import my.test.chatroombackend.entity.dto.MessageQueryDTO;
 import my.test.chatroombackend.entity.po.Message;
+import my.test.chatroombackend.entity.vo.MessageVO;
 import my.test.chatroombackend.entity.vo.Result;
 import my.test.chatroombackend.entity.vo.ResultPage;
 import my.test.chatroombackend.service.IMessageService;
@@ -23,17 +25,18 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/message")
+@Tag(name = "消息控制器")
 public class MessageController {
 
     private final IMessageService messageService;
 
     @PostMapping
-    public Result<ResultPage<Message>> queryMessage(
+    public Result<ResultPage<MessageVO>> queryMessage(
             @RequestBody
             MessageQueryDTO
             messageQuery
     ){
-        ResultPage<Message> rp =  messageService.queryMessage(
+        ResultPage<MessageVO> rp = messageService.queryMessage(
                 messageQuery
         );
 
@@ -41,5 +44,6 @@ public class MessageController {
                 rp
         );
     }
+
 
 }

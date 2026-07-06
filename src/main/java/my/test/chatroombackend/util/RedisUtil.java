@@ -19,7 +19,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class RedisUtil {
 
-    private StringRedisTemplate stringRedisTemplate;
+    private final StringRedisTemplate stringRedisTemplate;
 
     // TODO 看不明白 日后升级
     public Set<String> scanKeys(String pattern){

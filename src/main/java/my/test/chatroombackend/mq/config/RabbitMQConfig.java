@@ -1,5 +1,6 @@
 package my.test.chatroombackend.mq.config;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.amqp.core.*;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
@@ -12,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
  * @date: 7/4/2026 11:16 PM
  */
 @Configuration
+@RequiredArgsConstructor
 public class RabbitMQConfig {
 
     // chat message 消费队列
@@ -29,6 +31,7 @@ public class RabbitMQConfig {
     public static final String CHAT_DLQ_QUEUE = "chat.message.dlq.queue";
 
     public static final String CHAT_DLQ_ROUTING_KEY = "chat.message.dlq";
+
 
     @Bean
     public Queue chatMessageQueue(){
@@ -82,5 +85,7 @@ public class RabbitMQConfig {
     public MessageConverter jackson2JsonMessageConverter(){
         return new Jackson2JsonMessageConverter();
     }
+
+
 
 }

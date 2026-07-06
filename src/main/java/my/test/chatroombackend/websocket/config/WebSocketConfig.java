@@ -45,7 +45,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
      */
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        registry.setApplicationDestinationPrefixes("/app"); // 客户端->服务器
-        registry.enableSimpleBroker("/topic"); // 服务器->客户端广播
+
+        registry.setApplicationDestinationPrefixes("/app");
+
+        registry.enableSimpleBroker(
+                "/topic",
+                "/queue"
+        ); // 客户端从哪里拿广播消息
     }
 }

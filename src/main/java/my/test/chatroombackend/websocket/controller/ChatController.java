@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import my.test.chatroombackend.entity.dto.ChatMessageDTO;
 import my.test.chatroombackend.entity.po.Message;
 import my.test.chatroombackend.mq.config.RabbitMQConfig;
+import my.test.chatroombackend.service.IRoomMemberService;
 import my.test.chatroombackend.service.IUserService;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -37,6 +38,9 @@ public class ChatController {
 
     private final RabbitTemplate rabbitTemplate;
 
+    private final IRoomMemberService roomMemberService;
+
+
     @MessageMapping("/chat.send")
     public void sendMessage(@Payload ChatMessageDTO message, Principal principal) {
 
@@ -50,7 +54,22 @@ public class ChatController {
 
         // 将消息广播出去
 
-        messagingTemplate.convertAndSend("/topic/chat", message);
+        // 播之前进行权限校验
+
+        // TODO Redis 防洪？
+        Boolean joined = roomMemberService.checkIfRoomJoined(
+                userService.getIdByUsername(message.getSender()),
+                message.getRoomId()
+        );
+
+        if (!joined) {
+            // TODO 如何反馈给发送者无权进入聊天室？
+            throw new RuntimeException("用户非该聊天室成员，无权进入该聊天室");
+        }
+
+        messagingTemplate.convertAndSend(
+                "/topic/chat/" + message.getRoomId(),
+                message);
 
         // 将消息入库，使用 RabbitMQ 消息队列
 
@@ -59,6 +78,7 @@ public class ChatController {
         msg2db.setSenderId(userId);
         msg2db.setContent(message.getContent());
         msg2db.setMessageId( UUID.randomUUID().toString() );
+        msg2db.setRoomId(message.getRoomId());
 
         // 发送消息
         rabbitTemplate.convertAndSend(
