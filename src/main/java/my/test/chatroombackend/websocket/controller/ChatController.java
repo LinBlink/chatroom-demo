@@ -7,8 +7,10 @@ import my.test.chatroombackend.entity.po.Message;
 import my.test.chatroombackend.mq.config.RabbitMQConfig;
 import my.test.chatroombackend.service.IRoomMemberService;
 import my.test.chatroombackend.service.IUserService;
+import my.test.chatroombackend.websocket.exception.RateLimitException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -16,10 +18,10 @@ import org.springframework.stereotype.Controller;
 
 import java.security.Principal;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
-import static my.test.chatroombackend.constants.RedisConstants.ONLINE_HEARTBEAT_KEY;
-import static my.test.chatroombackend.constants.RedisConstants.ONLINE_HEARTBEAT_TTL_SECOND;
+import static my.test.chatroombackend.constants.RedisConstants.*;
 
 /**
  * @description:
@@ -40,6 +42,8 @@ public class ChatController {
 
     private final IRoomMemberService roomMemberService;
 
+    private final DefaultRedisScript<Long> trafficLimitScript;
+
 
     @MessageMapping("/chat.send")
     public void sendMessage(@Payload ChatMessageDTO message, Principal principal) {
@@ -54,11 +58,25 @@ public class ChatController {
 
         // 将消息广播出去
 
-        // 播之前进行权限校验
+        Long userId = userService.getIdByUsername(username);
+        // 广播之前进行限流处理
+        Long executeRst = redisTemplate.execute(
+                trafficLimitScript,
+                List.of(
+                        RATE_USER_MESSAGE + ":" + userId + ":" + System.currentTimeMillis()/1000
+                ),
+                String.valueOf(10), // 1s内请求阈值
+                String.valueOf(2) // TTL
+        );
 
-        // TODO Redis 防洪？
+        if (executeRst <= 0) {
+            throw new RateLimitException("用户发消息过于频繁");
+        }
+
+
+        // 播之前进行权限校验
         Boolean joined = roomMemberService.checkIfRoomJoined(
-                userService.getIdByUsername(message.getSender()),
+                userId,
                 message.getRoomId()
         );
 
@@ -73,7 +91,6 @@ public class ChatController {
 
         // 将消息入库，使用 RabbitMQ 消息队列
 
-        Long userId = userService.getIdByUsername(username);
         Message msg2db = new Message();
         msg2db.setSenderId(userId);
         msg2db.setContent(message.getContent());
@@ -102,6 +119,7 @@ public class ChatController {
                         "1",
                         Duration.ofSeconds(ONLINE_HEARTBEAT_TTL_SECOND)
                 );
+
     }
 
 

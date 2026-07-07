@@ -115,15 +115,59 @@ my.test.chatroombackend
 
 用户在被连续指出多个 bug 后,表达过明显的挫败情绪("我好笨啊…感觉没有一次真正做对")。当时的处理是:如实指出这些多是"手滑漏一行"而非概念不懂、回顾他一路做对的地方(幂等最难的陷阱一次选对、每轮反馈都精准改对、爱追问)、把"被审出问题"和"做得差"区分开。**新会话继续保持:审查该严还是严(这是课程价值),但要肯定他的进步轨迹、把 bug 的性质讲清楚(手滑 vs 不懂),别让他把"细节被抠"误读成"水平差"。** 这条也已存进 memory(见下)。
 
-## 下节课方向:房间功能已整体收尾,待选下一话题
+## 当前话题:限流(Rate Limiting)—— 已实现 + 第一层单测通过,端到端待做
+
+选了限流作为分布式锁之后的话题(对应 `ChatController.sendMessage` 的 `// TODO Redis 防洪`)。
+
+**已落地:**
+- **算法**:固定窗口计数器(Redis 天然多实例共享计数)。讲了四种算法地图(固定窗口/滑动窗口/漏桶/令牌桶)+ 两个面试必答点(固定窗口的临界/边界问题:阈值 5、在 2.9s 和 3.1s 各塞 5 条 → 真实 1 秒内 10 条 = 2 倍;漏桶 vs 令牌桶:令牌桶允许突发)。
+- **Lua 脚本** `src/main/resources/lua/traffic_limit.lua`:`INCR` → `if current==1 then EXPIRE`(只首次设 TTL,避开 INCR+EXPIRE 两步崩溃留僵尸 key,即 SETNX+EXPIRE 死锁坑的孪生)→ `if current > tonumber(ARGV[1]) then return 0` → `return 1`。阈值/TTL 走 ARGV(`tonumber` 转数字,因 ARGV 传进来都是字符串)。
+- **`ChatController.sendMessage`**:注入 `DefaultRedisScript<Long> trafficLimitScript`,广播/权限校验前 `execute`,key=`RATE_USER_MESSAGE:{userId}:{currentTimeMillis/1000}`,返回 <=0 抛 `RateLimitException`(复用已有 `@MessageExceptionHandler` + `/user/queue/errors` 回发拒绝)。
+- **第一层单测** `TestRedis.testTrafficLimit`:固定 key(避开跨秒清零 flaky)+ 测前后 `delete`(可重复运行)+ 循环 12 次断言前 10 放行(1)后 2 拒绝(0)。已跑绿。
+
+**这轮审出/纠正:** ① `execute` 传 `10, 2`(int)给 **StringRedisTemplate** → `Integer cannot be cast to String`(StringRedisTemplate 一切皆字符串这颗雷第 3 次现身,ARGV 也走 StringRedisSerializer),改 `String.valueOf`/`"2"`;② `sendMessage` 里 `getIdByUsername` 算了两遍(可复用 `userId`,小优化);③ **纠正学生一个误解**:"循环内声明变量会不断重建浪费内存"——错。局部变量是栈上固定槽位(复用,不花钱),每轮 new 的是 execute 返回的对象(跟声明位置无关);声明在最小作用域反而是推荐写法(Effective Java)。面试考点:栈槽位 vs 堆对象。
+
+**第二层端到端 —— 已完成。** 助手在 `test.html` 调试面板加了「限流压测」小节(`burstTest()`:一次性连发 N 条,默认 15,冲破 10/秒阈值),不改后端阈值。学生实测通过:前 ~10 条正常广播、后面弹 `❌ 被拒绝` 走 `/user/queue/errors`。限流算法+端到端全绿,`// TODO Redis 防洪` 已填上。
+
+**排错插曲(值得记的通用技能)**:启动报 `UnsatisfiedDependencyException → jwtUtil → Could not resolve placeholder 'JWT_SECRET'`。学生说"我写在 application-local 里了啊"。真因:`src/main/resources/application-local.yaml` 定义了 `JWT_SECRET` 等,但 **`target/classes/application-local.yaml` 不存在**(资源没拷进编译产物,IntelliJ 从 target/classes 跑 → 读不到)。`mvn process-resources` 拷过去后正常。教学点:① 长串 Spring bean 报错看最底层 `Caused by`;② `Could not resolve placeholder 'XXX'` = 某 `${XXX}` 没值(查环境变量/配置);③ **"源码写了" ≠ "运行时读得到"**,Java 跑的是 target/classes 产物不是 src,资源没同步会出现"我写了它读不到"。另提醒学生:`application-local.yaml` 含明文 DB 密码 + JWT 密钥,应进 `.gitignore`(安全考点,未处理,学生知情)。
+
+**备选下一话题**:分库分表/分布式事务、或整理课程笔记(`docs/聊天室构建.md` 停在第九章,RabbitMQ/多房间/缓存/锁/限流都没归档)。**待办**:`getUsernameById` 已照 `getIdByUsername` 加了互斥重建(已完成,非待办)。
+
+---
+
+（历史）房间功能已整体收尾:
 
 房间级在线状态已实现并前端实测通过(见上)。房间功能(多房间广播/入库/历史 + 成员表 + 加入退出 + 权限校验 + 拒绝反馈 + 成员缓存 + 房间在线)**至此整体完结**。
 
-房间在线的 Hash 计数收尾**已完成**(见上)。下一步换后端面试高频新话题,**开课先让用户拍板**(用户上次在这几个里选了"先补 Hash 计数",现已做完):
-- **缓存穿透/击穿/雪崩**(与现有 Redis 缓存无缝衔接,推荐)
-- **分布式锁**(SETNX/Redisson/看门狗/红锁)
-- **限流降级**(令牌桶/漏桶/Sentinel,接 `sendMessage` 里 `// TODO Redis 防洪`)
-- 分库分表、分布式事务等
+房间在线的 Hash 计数收尾已完成。**当前话题:缓存三兄弟(穿透/击穿/雪崩)。三者已全部讲透概念(是什么/为什么/怎么防 + 区别),穿透已在代码落地。**
+
+**缓存穿透 —— 已实现:**
+- 起点:发现 `getUsernameById`/`getIdByUsername` 原本用**一个大 Hash**存 id↔username 映射,而 **Redis Hash 的 field 不能单独设 TTL(7.4 前)** → 空值哨兵无法逐条过期。教学点:"要逐条过期就别用 Hash,用独立 String key";面试加分:7.4+ 有 `HEXPIRE` 但独立 key 更通用。
+- 改造:两方法都从大 Hash → **独立 String key**(`USERID_KEY:{id}` / `USERNAME_KEY:{username}`),**缓存空值(三态)**:key 不存在=没查过→回源;value `""`=查过不存在→直接返回 null 不打 DB;value 真值=返回。查不到 `SET "" EX 短`(哨兵短 TTL,常量 `*_NULL_KEY_EXPIRE_SECONDS`)、查到 `SET 值 EX 长`。顺手修掉原 `.one().getUsername()` 的 NPE。
+- 这轮审出并修好的真 bug:① `getUsernameById` 底部 `return null` 写死,缓存命中真名时把结果丢了 → 改 `return username`;② `getIdByUsername` 从兄弟方法照搬时没翻转语义,缓存存成 `user.getUsername()`(应为 `String.valueOf(user.getId())`)且查到分支没 return/没赋值 → 真实用户返回 null,改存 id + `return user.getId()`。教训:写"镜像方法"盯紧"这个方向的 value 到底是谁"。
+- 关于选型:讲清**空值缓存 vs 布隆过滤器**取舍(空值缓存简单但海量不同非法 key 会撑内存 + TTL 陈旧窗口;布隆固定内存但要维护过滤器 + 有误判 + 不能删;常叠用)。**本 demo 规模用空值缓存足够,不上布隆**(避免过度设计)。
+
+**缓存雪崩 —— 已实现:**
+- `RandomUtil.randomTtl(base[, jitterBound])`(`util/RandomUtil.java`,`ThreadLocalRandom`)给 TTL 加随机抖动,实际 TTL 落 `[base, base+抖动)`,把"一批 key 同时过期"打散。默认抖动 `DEFAULT_JITTERBOUND_PERCENTAGE=0.25`。
+- 用在 `getUsernameById`/`getIdByUsername` 的**真值 + 空值哨兵**四处 SET(回源型缓存才加抖动)。`online:heartbeat`(活性窗口)、`MESSAGE_TTL_S`(一次性幂等标记)**不加**——它们过期不触发回源/DB 风暴。
+- 讲透的点:`new Random()` 共享实例的 `AtomicLong` 种子 CAS 争用 → 用 `ThreadLocalRandom`(每线程一份种子);`nextInt(origin,bound)` 是 `[origin,bound)` 且要求 origin<bound。踩的 bug:一版 `nextInt(base, jitterBound)` 把抖动量当绝对上界,且单参重载传 `base*0.25 < base` → 每次 `IllegalArgumentException`;已修(单参重载改传 `base+base*0.25` 作上界,能跑;遗留小隐患:两参 `jitterBound` 命名与"绝对上界"语义不符,是 footgun,用户知情、暂不改)。
+
+**缓存击穿 —— 已实现(在"分布式锁"话题里用互斥锁落地,见下)。**
+
+**缓存三兄弟到此收尾:穿透 ✅ + 雪崩 ✅ + 击穿 ✅ 全部落地。**
+
+## 分布式锁 + 缓存击穿 —— 已全部实现并结课
+
+**手写 Redis 分布式锁(`RedisUtil`):**
+- `tryLock(key)`:一条 `setIfAbsent(key, uuid, DEFAULT_LOCK_TTL)` 原子抢锁+设过期;value 存 `UUID.randomUUID()`(每持有者唯一);抢到 return token,失败 return null,`Boolean` 判了 null。
+- `unlock(key, token)`:用 **Lua 脚本**(`src/main/resources/lua/unlock.lua`,`get==ARGV[1] 才 del`)原子"比对 token + 删除",堵住 TOCTOU/误删别人锁;`DefaultRedisScript<Long>` 注入(`RedisScriptConfig`,resultType=Long),`List.of(key)`→KEYS[1]、token→ARGV[1]。
+- 讲透的追问链(面试高频):SETNX→死锁→`SET NX EX` 原子;误删别人锁→唯一 UUID token;check-then-del 非原子(TOCTOU)→Lua;任务超时→看门狗续期→Redisson;单点丢锁→红锁(有争议)。**结论:生产直接用 Redisson,手写只为搞懂它内部挡了什么。** token 只需在同一线程内从 tryLock 传到 unlock(用参数传,不用 ThreadLocal),抢锁失败的线程根本不 unlock。
+
+**缓存击穿互斥重建(落在 `getIdByUsername`,`getUsernameById` 待学生照抄):**
+- miss→`tryLock`:抢到的**二次检查缓存(double-check)**→仍 miss 才查 DB→重建(带空值缓存+TTL 抖动)→return;没抢到→`Thread.sleep(20)` 自旋回到查缓存,`getLockRetryCount` 上限防无限自旋。
+- 选了语义 (a) 自旋等待(理由:用户名字段返回空值不可接受,宁等勿空);讲了 (b) 直接兜底 与逻辑过期变体作对比。校准了学生一个概念:(a)/(b) 不是"缓存一致性高/低"之分,而是"正确性/完整性 vs 可用性/系统保护"之分,最终缓存都会重建成最新值。
+
+这一轮审出并修好的真 bug(逐轮迭代):① 二次检查判空顺序反了(`recheckedUserIdStr.equals()` 在 `!=null` 之前)→ 抢到锁的 happy path 必 NPE;② 二次检查漏处理空串 `""` → `Long.valueOf("")` NumberFormatException(教训:**二次检查必须完整复用顶部缓存判断三态**);③ 空值分支 unlock 传了常量前缀 `GET_ID_BY_USER_NAME_LOCK` 而非 `lockKey` → 解错 key、真锁不释放、等 TTL 局部小雪崩(手滑);④ 一版用 `try/catch` 吞异常做兜底解锁 → DB 持续故障时异常被吃、`getLockRetryCount` 不增(它只在抢锁失败分支+1)→ **无限循环**;⑤ 学生误以为"`return` 了就执行不到 finally"——纠正 Java 铁律:try 里 return 会先算好返回值→执行 finally→再真正返回,`finally` 是资源清理正解(不是 catch,别吞异常)。最终收敛成 `try{...多个return...}finally{unlock 一处}` 的教科书结构。
 
 **另有一项待办**:课程笔记 `docs/聊天室构建.md` 只写到第九章(Redis),RabbitMQ(死信/重试/幂等)和多房间/房间在线**都还没整理进去**——若教学告一段落,记得帮用户按前九章格式补第十章及之后(做了什么/为什么/踩过的坑/面试点)。
 

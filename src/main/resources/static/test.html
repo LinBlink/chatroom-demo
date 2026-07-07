@@ -157,21 +157,79 @@
         table { border-collapse: collapse; width: 100%; margin-top: 8px; }
         th, td { border: 1px solid var(--border); padding: 4px 6px; font-size: 11px; text-align: left; }
         .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+
+        /* 语言切换按钮 */
+        #lang-toggle { position: fixed; left: 14px; bottom: 14px; z-index: 60; border-radius: 999px; min-width: 44px; }
+
+        /* 移动端抽屉遮罩（默认隐藏，仅移动端使用） */
+        #drawer-backdrop { display: none; position: fixed; inset: 0; z-index: 44; background: rgba(0,0,0,.45); }
+        #drawer-backdrop.show { display: block; }
+
+        /* 仅移动端显示的头部图标按钮 */
+        .icon-btn { display: none; background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+            padding: 6px 10px; font-size: 16px; line-height: 1; }
+
+        /* ---------- 移动端适配 ---------- */
+        @media (max-width: 760px) {
+            body { overflow: auto; }
+            /* 单列：聊天占满，房间/在线成为侧滑抽屉 */
+            #app { grid-template-columns: 1fr; }
+            .col { height: 100vh; height: 100dvh; }
+
+            .col-rooms, .col-online {
+                position: fixed; top: 0; bottom: 0; z-index: 45;
+                width: 82vw; max-width: 320px; transition: transform .22s ease;
+                box-shadow: 0 0 40px rgba(0,0,0,.5);
+            }
+            .col-rooms { left: 0; transform: translateX(-100%); }
+            .col-rooms.open { transform: translateX(0); }
+            .col-online { right: 0; transform: translateX(100%); }
+            .col-online.open { transform: translateX(0); }
+
+            .icon-btn { display: inline-flex; align-items: center; justify-content: center; }
+
+            .col-head { height: 52px; flex-basis: 52px; padding: 0 10px; gap: 6px; }
+            .chat-head .title { min-width: 0; }
+            #chat-title, #chat-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+
+            #messages { padding: 14px; gap: 10px; }
+            .msg { max-width: 88%; }
+            .composer { padding: 10px 12px; gap: 8px; }
+            .composer button { padding: 0 16px; }
+
+            .login-card { width: 100%; max-width: 360px; margin: 0 16px; }
+
+            #debug { width: 100vw; max-width: 100vw; }
+            /* 抬到输入框上方，避免遮住发送按钮 / 输入框 */
+            #debug-toggle { bottom: 78px; right: 12px; padding: 6px 10px; font-size: 12px; opacity: .92; }
+            #lang-toggle  { bottom: 78px; left: 12px; padding: 6px 10px; min-width: 40px; opacity: .92; }
+        }
+
+        /* 桌面端不需要遮罩/图标按钮 */
+        @media (min-width: 761px) {
+            #drawer-backdrop { display: none !important; }
+        }
     </style>
 </head>
 <body>
+
+<!-- 语言切换 -->
+<button id="lang-toggle" class="ghost" onclick="toggleLang()">EN</button>
+
+<!-- 移动端抽屉遮罩 -->
+<div id="drawer-backdrop" onclick="closeDrawers()"></div>
 
 <!-- ========== 登录门 ========== -->
 <div id="login-gate">
     <div class="login-card">
         <h1>ChatRoom</h1>
-        <p class="sub">登录后自动建立 WebSocket 连接</p>
-        <input id="reg-username" placeholder="用户名" autocomplete="username"/>
-        <input id="reg-password" type="password" placeholder="密码（6-20 位）" autocomplete="current-password"/>
-        <input id="reg-avatar" placeholder="头像 URL（注册可选）"/>
+        <p class="sub" data-i18n="login.sub">登录后自动建立 WebSocket 连接</p>
+        <input id="reg-username" data-i18n-ph="ph.username" placeholder="用户名" autocomplete="username"/>
+        <input id="reg-password" type="password" data-i18n-ph="ph.password" placeholder="密码（6-20 位）" autocomplete="current-password"/>
+        <input id="reg-avatar" data-i18n-ph="ph.avatar" placeholder="头像 URL（注册可选）"/>
         <div class="login-actions">
-            <button onclick="login()">登录</button>
-            <button class="ghost" onclick="register()">注册</button>
+            <button onclick="login()" data-i18n="btn.login">登录</button>
+            <button class="ghost" onclick="register()" data-i18n="btn.register">注册</button>
         </div>
         <div id="login-msg"></div>
     </div>
@@ -181,17 +239,17 @@
 <div id="app">
 
     <!-- 左：房间 -->
-    <div class="col col-rooms">
+    <div class="col col-rooms" id="col-rooms">
         <div class="me">
             <div class="avatar" id="me-avatar">?</div>
             <div>
                 <div class="name" id="me-name">—</div>
-                <div class="status"><span class="dot off" id="conn-dot"></span> <span id="conn-text">未连接</span></div>
+                <div class="status"><span class="dot off" id="conn-dot"></span> <span id="conn-text" data-i18n="conn.none">未连接</span></div>
             </div>
         </div>
         <div class="room-add">
-            <input id="room-input" placeholder="房间号，如 1" value="1"/>
-            <button onclick="enterRoomFromInput()">进入</button>
+            <input id="room-input" data-i18n-ph="ph.room" placeholder="房间号，如 1" value="1"/>
+            <button onclick="enterRoomFromInput()" data-i18n="btn.enter">进入</button>
         </div>
         <div class="col-body" id="room-list"></div>
     </div>
@@ -200,61 +258,65 @@
     <div class="col col-chat">
         <div class="col-head chat-head">
             <div class="title">
+                <button class="icon-btn" onclick="openDrawer('rooms')" aria-label="rooms">☰</button>
                 <div class="avatar" id="chat-avatar" style="width:32px;height:32px;flex-basis:32px;border-radius:9px;">#</div>
                 <div>
-                    <div id="chat-title">未进入房间</div>
-                    <div class="cnt" id="chat-sub">在左侧输入房间号进入</div>
+                    <div id="chat-title" data-i18n="chat.noroom">未进入房间</div>
+                    <div class="cnt" id="chat-sub" data-i18n="chat.enterHint">在左侧输入房间号进入</div>
                 </div>
             </div>
-            <button class="ghost" onclick="loadHistory()">加载历史</button>
+            <div style="display:flex;gap:6px;align-items:center;">
+                <button class="ghost" onclick="loadHistory()" data-i18n="btn.loadHistory">加载历史</button>
+                <button class="icon-btn" onclick="openDrawer('online')" aria-label="online">👥</button>
+            </div>
         </div>
         <div class="col-body" id="messages"></div>
         <div class="composer">
-            <textarea id="msg-input" placeholder="输入消息，Enter 发送 / Shift+Enter 换行" onkeydown="onComposerKey(event)"></textarea>
-            <button onclick="sendMessage()">发送</button>
+            <textarea id="msg-input" data-i18n-ph="ph.msg" placeholder="输入消息，Enter 发送 / Shift+Enter 换行" onkeydown="onComposerKey(event)"></textarea>
+            <button onclick="sendMessage()" data-i18n="btn.send">发送</button>
         </div>
     </div>
 
     <!-- 右：房间在线成员 -->
-    <div class="col col-online">
+    <div class="col col-online" id="col-online">
         <div class="col-head" style="justify-content:space-between;">
-            <span>在线成员</span>
-            <button class="ghost" style="padding:5px 9px;" onclick="refreshRoomOnline()">刷新</button>
+            <span data-i18n="panel.online">在线成员</span>
+            <button class="ghost" style="padding:5px 9px;" onclick="refreshRoomOnline()" data-i18n="btn.refresh">刷新</button>
         </div>
         <div class="col-body" id="online-list">
-            <div class="empty-hint">进入房间后显示</div>
+            <div class="empty-hint" data-i18n="hint.enterToShow">进入房间后显示</div>
         </div>
-        <div class="global-online" id="global-online">全局在线：—</div>
+        <div class="global-online" id="global-online" data-i18n="globalOnline.empty">全局在线：—</div>
     </div>
 </div>
 
-<button id="debug-toggle" class="ghost" onclick="toggleDebug()">调试面板</button>
+<button id="debug-toggle" class="ghost" onclick="toggleDebug()" data-i18n="btn.debug">调试面板</button>
 
 <!-- ========== 调试抽屉 ========== -->
 <div id="debug">
     <div class="col-head">
-        <span>调试 / 测试面板</span>
-        <button class="ghost" style="padding:5px 9px;" onclick="toggleDebug()">关闭</button>
+        <span data-i18n="debug.title">调试 / 测试面板</span>
+        <button class="ghost" style="padding:5px 9px;" onclick="toggleDebug()" data-i18n="btn.close">关闭</button>
     </div>
     <div class="col-body">
-        <h3>连接</h3>
+        <h3 data-i18n="debug.conn">连接</h3>
         <div style="display:flex;gap:8px;">
-            <button class="ghost" onclick="connectWs()">重新连接 WS</button>
-            <button class="danger" onclick="disconnectWs()">断开 WS</button>
+            <button class="ghost" onclick="connectWs()" data-i18n="btn.reconnect">重新连接 WS</button>
+            <button class="danger" onclick="disconnectWs()" data-i18n="btn.disconnect">断开 WS</button>
         </div>
 
         <h3>Token</h3>
         <div style="display:flex;gap:8px;margin-bottom:8px;">
-            <button class="ghost" onclick="refreshToken()">刷新 Token</button>
-            <span class="pill" id="token-pill">未登录</span>
+            <button class="ghost" onclick="refreshToken()" data-i18n="btn.refreshToken">刷新 Token</button>
+            <span class="pill" id="token-pill" data-i18n="token.pill.none">未登录</span>
         </div>
-        <pre id="token-display">尚未登录</pre>
+        <pre id="token-display" data-i18n="token.display.none">尚未登录</pre>
 
-        <h3>全局在线（GET /user/online）</h3>
-        <button class="ghost" onclick="fetchOnlineStatus()">查询全局在线</button>
+        <h3 data-i18n="debug.globalOnlineH">全局在线（GET /user/online）</h3>
+        <button class="ghost" onclick="fetchOnlineStatus()" data-i18n="btn.queryGlobal">查询全局在线</button>
         <div id="online-result" style="margin-top:8px;"></div>
 
-        <h3>历史查询（POST /message）</h3>
+        <h3 data-i18n="debug.historyH">历史查询（POST /message）</h3>
         <div class="field"><input id="q-roomId" placeholder="roomId" value="1"/></div>
         <div style="display:flex;gap:6px;">
             <div class="field" style="flex:1;"><input id="q-pageNo" placeholder="pageNo" value="1"/></div>
@@ -262,17 +324,157 @@
         </div>
         <div class="field"><input id="q-timeBegin" placeholder="timeBegin yyyy-MM-ddTHH:mm:ss"/></div>
         <div class="field"><input id="q-timeEnd" placeholder="timeEnd yyyy-MM-ddTHH:mm:ss"/></div>
-        <label style="font-size:12px;"><input type="checkbox" id="q-timeAsc" style="width:auto;"/> 按时间升序</label>
-        <div style="margin-top:8px;"><button class="ghost" onclick="queryHistory()">查询</button></div>
+        <label style="font-size:12px;"><input type="checkbox" id="q-timeAsc" style="width:auto;"/> <span data-i18n="label.timeAsc">按时间升序</span></label>
+        <div style="margin-top:8px;"><button class="ghost" onclick="queryHistory()" data-i18n="btn.query">查询</button></div>
         <div id="history-result" style="margin-top:8px;"></div>
 
-        <h3>系统日志</h3>
+        <h3 data-i18n="debug.rateH">限流压测（连发触发防洪）</h3>
+        <p style="color:var(--muted);font-size:11px;margin:0 0 8px;" data-i18n="rate.hint">需先进入房间。一次性快速连发，超过后端阈值（10 条/秒）的消息会被拒绝。</p>
+        <div style="display:flex;gap:6px;align-items:center;">
+            <div class="field" style="flex:1;"><input id="burst-count" placeholder="count" value="15"/></div>
+            <button class="ghost" onclick="burstTest()" data-i18n="btn.burst">连发测试</button>
+        </div>
+        <div id="burst-result" style="margin-top:8px;color:var(--muted);font-size:12px;"></div>
+
+        <h3 data-i18n="debug.syslog">系统日志</h3>
         <ul id="syslog"></ul>
     </div>
 </div>
 
 <script>
+    // ================= 国际化 =================
+    const I18N = {
+        zh: {
+            'login.sub': '登录后自动建立 WebSocket 连接',
+            'ph.username': '用户名',
+            'ph.password': '密码（6-20 位）',
+            'ph.avatar': '头像 URL（注册可选）',
+            'btn.login': '登录', 'btn.register': '注册', 'btn.enter': '进入',
+            'btn.loadHistory': '加载历史', 'btn.send': '发送', 'btn.refresh': '刷新',
+            'btn.debug': '调试面板', 'btn.close': '关闭', 'btn.reconnect': '重新连接 WS',
+            'btn.disconnect': '断开 WS', 'btn.refreshToken': '刷新 Token',
+            'btn.queryGlobal': '查询全局在线', 'btn.query': '查询', 'btn.leave': '退出',
+            'ph.room': '房间号，如 1',
+            'ph.msg': '输入消息，Enter 发送 / Shift+Enter 换行',
+            'chat.noroom': '未进入房间', 'chat.enterHint': '在左侧输入房间号进入',
+            'chat.room': '房间 {0}', 'chat.subOnline': ' · {0} 人在线',
+            'panel.online': '在线成员',
+            'hint.enterToShow': '进入房间后显示', 'hint.noRooms': '还没进入任何房间',
+            'hint.queryFail': '查询失败', 'hint.noOnline': '暂无人在线',
+            'room.clickEnter': '点击进入', 'label.me': '（我）',
+            'globalOnline.empty': '全局在线：—', 'globalOnline': '全局在线：{0} 人',
+            'conn.none': '未连接', 'conn.connecting': '连接中…', 'conn.connected': '已连接', 'conn.disconnected': '已断开',
+            'debug.title': '调试 / 测试面板', 'debug.conn': '连接',
+            'debug.globalOnlineH': '全局在线（GET /user/online）',
+            'debug.historyH': '历史查询（POST /message）', 'debug.syslog': '系统日志',
+            'debug.rateH': '限流压测（连发触发防洪）',
+            'rate.hint': '需先进入房间。一次性快速连发，超过后端阈值（10 条/秒）的消息会被拒绝。',
+            'btn.burst': '连发测试', 'rate.sent': '已连发 {0} 条，观察消息流与被拒提示',
+            'label.timeAsc': '按时间升序',
+            'token.pill.none': '未登录', 'token.pill.yes': '已登录', 'token.display.none': '尚未登录',
+            'msg.registerFail': '注册失败: ', 'msg.registerOk': '注册成功，正在进入…',
+            'msg.loginFail': '登录失败: ', 'msg.loginOk': '登录成功，正在进入…',
+            'log.noRefresh': '还没有 refreshToken', 'log.refreshFail': '刷新失败: ', 'log.refreshOk': 'Token 刷新成功',
+            'log.wsOk': 'WebSocket 连接成功', 'log.stompErr': 'STOMP 错误: ',
+            'log.manualDisconnect': '已手动断开', 'log.wsNotConnected': 'WS 未连接',
+            'log.joinFail': '加入房间失败: ', 'log.subscribed': '已订阅 {0}',
+            'log.left': '已退出房间 {0}', 'log.leaveFail': '退出失败: ', 'log.rejected': '[被拒] ',
+            'log.historyFail': '历史加载失败: ', 'log.roomOnlineFail': '刷新房间在线失败: ',
+            'log.globalOnlineFail': '全局在线查询失败: ',
+            'sys.rejected': '❌ 被拒绝：', 'sys.pickRoom': '请先进入一个房间',
+            'sys.historyEnd': '— 以上为历史消息 · 共 {0} 条 —',
+            'result.onlineCount': '在线人数: ', 'result.none': '（无）',
+            'result.total': '总条数: ', 'query.fail': '查询失败: '
+        },
+        en: {
+            'login.sub': 'WebSocket connects automatically after login',
+            'ph.username': 'Username',
+            'ph.password': 'Password (6-20 chars)',
+            'ph.avatar': 'Avatar URL (optional for register)',
+            'btn.login': 'Log in', 'btn.register': 'Register', 'btn.enter': 'Enter',
+            'btn.loadHistory': 'Load history', 'btn.send': 'Send', 'btn.refresh': 'Refresh',
+            'btn.debug': 'Debug', 'btn.close': 'Close', 'btn.reconnect': 'Reconnect WS',
+            'btn.disconnect': 'Disconnect WS', 'btn.refreshToken': 'Refresh token',
+            'btn.queryGlobal': 'Query global online', 'btn.query': 'Query', 'btn.leave': 'Leave',
+            'ph.room': 'Room ID, e.g. 1',
+            'ph.msg': 'Type a message. Enter to send / Shift+Enter for newline',
+            'chat.noroom': 'No room joined', 'chat.enterHint': 'Enter a room ID on the left',
+            'chat.room': 'Room {0}', 'chat.subOnline': ' · {0} online',
+            'panel.online': 'Online members',
+            'hint.enterToShow': 'Shown after joining a room', 'hint.noRooms': 'No rooms joined yet',
+            'hint.queryFail': 'Query failed', 'hint.noOnline': 'Nobody online',
+            'room.clickEnter': 'Click to enter', 'label.me': ' (me)',
+            'globalOnline.empty': 'Global online: —', 'globalOnline': 'Global online: {0}',
+            'conn.none': 'Disconnected', 'conn.connecting': 'Connecting…', 'conn.connected': 'Connected', 'conn.disconnected': 'Disconnected',
+            'debug.title': 'Debug / Test panel', 'debug.conn': 'Connection',
+            'debug.globalOnlineH': 'Global online (GET /user/online)',
+            'debug.historyH': 'History query (POST /message)', 'debug.syslog': 'System log',
+            'debug.rateH': 'Rate-limit stress test (burst send)',
+            'rate.hint': 'Join a room first. Burst-send at once; messages over the backend threshold (10/sec) get rejected.',
+            'btn.burst': 'Burst send', 'rate.sent': 'Sent {0} in a burst — watch the stream and rejection notices',
+            'label.timeAsc': 'Sort by time ascending',
+            'token.pill.none': 'Not logged in', 'token.pill.yes': 'Logged in', 'token.display.none': 'Not logged in yet',
+            'msg.registerFail': 'Register failed: ', 'msg.registerOk': 'Registered, entering…',
+            'msg.loginFail': 'Login failed: ', 'msg.loginOk': 'Logged in, entering…',
+            'log.noRefresh': 'No refreshToken yet', 'log.refreshFail': 'Refresh failed: ', 'log.refreshOk': 'Token refreshed',
+            'log.wsOk': 'WebSocket connected', 'log.stompErr': 'STOMP error: ',
+            'log.manualDisconnect': 'Manually disconnected', 'log.wsNotConnected': 'WS not connected',
+            'log.joinFail': 'Join room failed: ', 'log.subscribed': 'Subscribed {0}',
+            'log.left': 'Left room {0}', 'log.leaveFail': 'Leave failed: ', 'log.rejected': '[Rejected] ',
+            'log.historyFail': 'History load failed: ', 'log.roomOnlineFail': 'Refresh room online failed: ',
+            'log.globalOnlineFail': 'Global online query failed: ',
+            'sys.rejected': '❌ Rejected: ', 'sys.pickRoom': 'Please join a room first',
+            'sys.historyEnd': '— End of history · {0} total —',
+            'result.onlineCount': 'Online: ', 'result.none': '(none)',
+            'result.total': 'Total: ', 'query.fail': 'Query failed: '
+        }
+    };
+    let lang = localStorage.getItem('chatLang') || 'zh';
+    function t(key, ...args) {
+        let s = (I18N[lang] && I18N[lang][key]) || (I18N.zh[key] || key);
+        args.forEach((a, i) => { s = s.replace('{' + i + '}', a); });
+        return s;
+    }
+    function applyStaticI18n() {
+        document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.getAttribute('data-i18n')); });
+        document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.getAttribute('data-i18n-ph')); });
+        document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    }
+    function toggleLang() {
+        lang = lang === 'zh' ? 'en' : 'zh';
+        localStorage.setItem('chatLang', lang);
+        document.getElementById('lang-toggle').textContent = lang === 'zh' ? 'EN' : '中';
+        applyStaticI18n();
+        refreshDynamicI18n();
+    }
+    // 语言切换后，重绘那些由 JS 动态生成的文本
+    function refreshDynamicI18n() {
+        if (lastConn) setConn(lastConn.key, lastConn.on);
+        if (accessToken) {
+            document.getElementById('token-pill').textContent = t('token.pill.yes');
+        }
+        if (currentRoomId) {
+            document.getElementById('chat-title').textContent = t('chat.room', currentRoomId);
+        }
+        renderRoomList();
+        if (currentRoomId) refreshRoomOnline();
+        if (accessToken && stompClient && stompClient.connected) fetchOnlineStatus();
+    }
+
+    // ================= 移动端抽屉 =================
+    function openDrawer(which) {
+        closeDrawers();
+        document.getElementById(which === 'rooms' ? 'col-rooms' : 'col-online').classList.add('open');
+        document.getElementById('drawer-backdrop').classList.add('show');
+    }
+    function closeDrawers() {
+        document.getElementById('col-rooms').classList.remove('open');
+        document.getElementById('col-online').classList.remove('open');
+        document.getElementById('drawer-backdrop').classList.remove('show');
+    }
+
     // ================= 状态 =================
+    let lastConn = null;            // 记录最近连接状态，供语言切换重绘
     let stompClient = null;
     let accessToken = null;
     let refreshTokenValue = null;
@@ -307,34 +509,34 @@
     async function register() {
         const username = val('reg-username'), password = val('reg-password'), avatarUrl = val('reg-avatar');
         const r = await postJson('/user/register', {username, password, avatarUrl});
-        if (r.code !== 200) return loginMsg('注册失败: ' + r.message, false);
+        if (r.code !== 200) return loginMsg(t('msg.registerFail') + r.message, false);
         currentUsername = username;
         applyTokens(r.data);
-        loginMsg('注册成功，正在进入…', true);
+        loginMsg(t('msg.registerOk'), true);
         enterApp();
     }
     async function login() {
         const username = val('reg-username'), password = val('reg-password');
         const r = await postJson('/user/login', {username, password});
-        if (r.code !== 200) return loginMsg('登录失败: ' + r.message, false);
+        if (r.code !== 200) return loginMsg(t('msg.loginFail') + r.message, false);
         currentUsername = username;
         applyTokens(r.data);
-        loginMsg('登录成功，正在进入…', true);
+        loginMsg(t('msg.loginOk'), true);
         enterApp();
     }
     async function refreshToken() {
-        if (!refreshTokenValue) return log('还没有 refreshToken');
+        if (!refreshTokenValue) return log(t('log.noRefresh'));
         const r = await postJson('/user/refresh', {refreshToken: refreshTokenValue});
-        if (r.code !== 200) return log('刷新失败: ' + r.message);
+        if (r.code !== 200) return log(t('log.refreshFail') + r.message);
         applyTokens(r.data);
-        log('Token 刷新成功');
+        log(t('log.refreshOk'));
     }
     function applyTokens(data) {
         accessToken = data.accessToken;
         refreshTokenValue = data.refreshToken;
         document.getElementById('token-display').textContent =
             'accessToken:\n' + accessToken + '\n\nrefreshToken:\n' + refreshTokenValue;
-        document.getElementById('token-pill').textContent = '已登录';
+        document.getElementById('token-pill').textContent = t('token.pill.yes');
     }
     function loginMsg(t, ok) {
         const el = document.getElementById('login-msg');
@@ -351,24 +553,25 @@
     }
 
     // ================= 2. WebSocket =================
-    function setConn(text, on) {
-        document.getElementById('conn-text').textContent = text;
+    function setConn(key, on) {
+        lastConn = {key, on};
+        document.getElementById('conn-text').textContent = t(key);
         document.getElementById('conn-dot').className = 'dot ' + (on ? 'on' : 'off');
     }
     function connectWs() {
         if (!accessToken) return;
         if (stompClient && stompClient.connected) return;
-        setConn('连接中…', false);
+        setConn('conn.connecting', false);
         const socket = new SockJS('/ws?token=' + accessToken);
         stompClient = new StompJs.Client({
             webSocketFactory: () => socket,
             onConnect: () => {
-                setConn('已连接', true);
-                log('WebSocket 连接成功');
+                setConn('conn.connected', true);
+                log(t('log.wsOk'));
                 // 私有错误队列（如"非该房间成员，无权发送"）
                 stompClient.subscribe('/user/queue/errors', (m) => {
-                    sysBubble('❌ 被拒绝：' + m.body);
-                    log('[被拒] ' + m.body);
+                    sysBubble(t('sys.rejected') + m.body);
+                    log(t('log.rejected') + m.body);
                 });
                 // 恢复上次房间的订阅
                 if (currentRoomId) subscribeRoom(currentRoomId);
@@ -378,8 +581,8 @@
                 }, 15000);
                 fetchOnlineStatus();
             },
-            onStompError: (f) => { log('STOMP 错误: ' + f.headers['message']); },
-            onWebSocketClose: () => { setConn('已断开', false); }
+            onStompError: (f) => { log(t('log.stompErr') + f.headers['message']); },
+            onWebSocketClose: () => { setConn('conn.disconnected', false); }
         });
         stompClient.activate();
     }
@@ -388,8 +591,8 @@
         if (stompClient.heartbeatTimer) clearInterval(stompClient.heartbeatTimer);
         stompClient.deactivate();
         currentRoomSub = null;
-        setConn('已断开', false);
-        log('已手动断开');
+        setConn('conn.disconnected', false);
+        log(t('log.manualDisconnect'));
     }
 
     // ================= 3. 房间：进入 / 订阅 / 退出 =================
@@ -399,22 +602,23 @@
     }
     // 进入房间 = 加入成员(join) + 订阅在线(subscribe) + 切换会话 + 拉历史 + 刷在线
     async function enterRoom(roomId) {
-        if (!stompClient || !stompClient.connected) { log('WS 未连接'); return; }
+        if (!stompClient || !stompClient.connected) { log(t('log.wsNotConnected')); return; }
         // 1. 成员：join（重复加入后端幂等）
         const jr = await fetch('/room/' + roomId + '/join', {method: 'POST', headers: authHeaders()});
         const j = await jr.json();
-        if (j.code !== 200) { log('加入房间失败: ' + j.message); }
+        if (j.code !== 200) { log(t('log.joinFail') + j.message); }
         // 2. 订阅（在线）
         subscribeRoom(roomId);
         // 3. 界面切换
         currentRoomId = roomId;
         enteredRooms.add(String(roomId));
         renderRoomList();
-        document.getElementById('chat-title').textContent = '房间 ' + roomId;
+        document.getElementById('chat-title').textContent = t('chat.room', roomId);
         document.getElementById('chat-sub').textContent = '/topic/chat/' + roomId;
         makeAvatar(document.getElementById('chat-avatar'), '#' + roomId);
         document.getElementById('chat-avatar').textContent = '#';
         clearMessages();
+        closeDrawers();   // 移动端：进房后收起抽屉
         // 4. 历史 + 在线
         loadHistory(roomId);
         refreshRoomOnline();
@@ -427,21 +631,21 @@
             const b = JSON.parse(message.body);
             renderMessage({sender: b.sender, content: b.content, time: Date.now()});
         });
-        log('已订阅 /topic/chat/' + roomId);
+        log(t('log.subscribed', '/topic/chat/' + roomId));
     }
     async function leaveRoom(roomId) {
         const r = await fetch('/room/' + roomId + '/leave', {method: 'POST', headers: authHeaders()});
         const j = await r.json();
-        log(j.code === 200 ? ('已退出房间 ' + roomId) : ('退出失败: ' + j.message));
+        log(j.code === 200 ? t('log.left', roomId) : (t('log.leaveFail') + j.message));
         enteredRooms.delete(String(roomId));
         if (String(currentRoomId) === String(roomId)) {
             if (currentRoomSub) currentRoomSub.unsubscribe();
             currentRoomSub = null; currentRoomId = null;
             stopOnlinePolling();
-            document.getElementById('chat-title').textContent = '未进入房间';
-            document.getElementById('chat-sub').textContent = '在左侧输入房间号进入';
+            document.getElementById('chat-title').textContent = t('chat.noroom');
+            document.getElementById('chat-sub').textContent = t('chat.enterHint');
             clearMessages();
-            document.getElementById('online-list').innerHTML = '<div class="empty-hint">进入房间后显示</div>';
+            document.getElementById('online-list').innerHTML = '<div class="empty-hint">' + t('hint.enterToShow') + '</div>';
         }
         renderRoomList();
     }
@@ -450,7 +654,7 @@
         const box = document.getElementById('room-list');
         box.innerHTML = '';
         if (enteredRooms.size === 0) {
-            box.innerHTML = '<div class="empty-hint">还没进入任何房间</div>';
+            box.innerHTML = '<div class="empty-hint">' + t('hint.noRooms') + '</div>';
             return;
         }
         [...enteredRooms].sort((a,b)=>a-b).forEach(rid => {
@@ -459,9 +663,9 @@
             const av = document.createElement('div'); av.className = 'avatar';
             av.style.background = colorFor('room' + rid); av.textContent = '#';
             const info = document.createElement('div'); info.style.flex = '1';
-            info.innerHTML = '<div class="rname">房间 ' + rid + '</div><div class="rsub">点击进入</div>';
+            info.innerHTML = '<div class="rname">' + t('chat.room', rid) + '</div><div class="rsub">' + t('room.clickEnter') + '</div>';
             const leave = document.createElement('button');
-            leave.className = 'danger'; leave.textContent = '退出'; leave.style.padding = '4px 8px';
+            leave.className = 'danger'; leave.textContent = t('btn.leave'); leave.style.padding = '4px 8px';
             leave.onclick = (e) => { e.stopPropagation(); leaveRoom(rid); };
             item.appendChild(av); item.appendChild(info); item.appendChild(leave);
             item.onclick = () => enterRoom(rid);
@@ -511,15 +715,31 @@
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
     }
     function sendMessage() {
-        if (!stompClient || !stompClient.connected) { log('WS 未连接'); return; }
+        if (!stompClient || !stompClient.connected) { log(t('log.wsNotConnected')); return; }
         const content = val('msg-input');
         if (!content) return;
-        if (!currentRoomId) { sysBubble('请先进入一个房间'); return; }
+        if (!currentRoomId) { sysBubble(t('sys.pickRoom')); return; }
         stompClient.publish({
             destination: '/app/chat.send',
             body: JSON.stringify({content, roomId: Number(currentRoomId)})
         });
         document.getElementById('msg-input').value = '';
+    }
+
+    // ================= 限流压测：一次性连发 N 条，触发后端防洪 =================
+    function burstTest() {
+        if (!stompClient || !stompClient.connected) { log(t('log.wsNotConnected')); return; }
+        if (!currentRoomId) { sysBubble(t('sys.pickRoom')); return; }
+        const n = Math.max(1, Number(val('burst-count')) || 15);
+        // 同一秒内连续 publish，超过阈值的会被后端限流拒绝（走 /user/queue/errors）
+        for (let i = 1; i <= n; i++) {
+            stompClient.publish({
+                destination: '/app/chat.send',
+                body: JSON.stringify({content: '压测 #' + i, roomId: Number(currentRoomId)})
+            });
+        }
+        document.getElementById('burst-result').textContent = t('rate.sent', n);
+        log(t('rate.sent', n));
     }
 
     // ================= 房间在线成员 =================
@@ -534,20 +754,20 @@
             const r = await fetch('/room/' + currentRoomId + '/online-users', {headers: authHeaders()});
             const j = await r.json();
             const box = document.getElementById('online-list');
-            if (j.code !== 200) { box.innerHTML = '<div class="empty-hint">查询失败</div>'; return; }
+            if (j.code !== 200) { box.innerHTML = '<div class="empty-hint">' + t('hint.queryFail') + '</div>'; return; }
             const users = j.data || [];
-            document.getElementById('chat-sub').textContent = '/topic/chat/' + currentRoomId + ' · ' + users.length + ' 人在线';
-            if (users.length === 0) { box.innerHTML = '<div class="empty-hint">暂无人在线</div>'; return; }
+            document.getElementById('chat-sub').textContent = '/topic/chat/' + currentRoomId + t('chat.subOnline', users.length);
+            if (users.length === 0) { box.innerHTML = '<div class="empty-hint">' + t('hint.noOnline') + '</div>'; return; }
             box.innerHTML = '';
             users.forEach(u => {
                 const item = document.createElement('div'); item.className = 'online-item';
                 const av = document.createElement('div'); av.className = 'avatar'; makeAvatar(av, u);
                 const name = document.createElement('div'); name.className = 'oname'; name.textContent = u;
-                if (u === currentUsername) name.textContent = u + '（我）';
+                if (u === currentUsername) name.textContent = u + t('label.me');
                 item.appendChild(av); item.appendChild(name);
                 box.appendChild(item);
             });
-        } catch (e) { log('刷新房间在线失败: ' + e); }
+        } catch (e) { log(t('log.roomOnlineFail') + e); }
     }
 
     // ================= 全局在线 =================
@@ -557,11 +777,11 @@
             const j = await r.json();
             if (j.code === 200) {
                 const vo = j.data;
-                document.getElementById('global-online').textContent = '全局在线：' + vo.total + ' 人';
+                document.getElementById('global-online').textContent = t('globalOnline', vo.total);
                 const el = document.getElementById('online-result');
-                if (el) el.innerHTML = '<p>在线人数: ' + vo.total + '</p><p>' + ((vo.usernames||[]).join(', ') || '（无）') + '</p>';
+                if (el) el.innerHTML = '<p>' + t('result.onlineCount') + vo.total + '</p><p>' + ((vo.usernames||[]).join(', ') || t('result.none')) + '</p>';
             }
-        } catch (e) { log('全局在线查询失败: ' + e); }
+        } catch (e) { log(t('log.globalOnlineFail') + e); }
     }
 
     // ================= 历史消息 =================
@@ -570,7 +790,7 @@
         const rid = roomId || currentRoomId;
         if (!rid) return;
         const r = await postJson('/message', {roomId: Number(rid), pageNo: 1, pageSize: 50, timeAsc: true});
-        if (r.code !== 200) { log('历史加载失败: ' + r.message); return; }
+        if (r.code !== 200) { log(t('log.historyFail') + r.message); return; }
         clearMessages();
         (r.data.records || []).forEach(m => {
             renderMessage({
@@ -579,7 +799,7 @@
                 time: m.createdAt         // senderName === 当前用户时自动右对齐
             });
         });
-        sysBubble('— 以上为历史消息 · 共 ' + (r.data.total || 0) + ' 条 —');
+        sysBubble(t('sys.historyEnd', r.data.total || 0));
     }
     // 调试面板的参数化历史查询（保留原表格）
     async function queryHistory() {
@@ -593,9 +813,9 @@
         };
         const r = await postJson('/message', body);
         const el = document.getElementById('history-result');
-        if (r.code !== 200) { el.textContent = '查询失败: ' + r.message; return; }
+        if (r.code !== 200) { el.textContent = t('query.fail') + r.message; return; }
         const page = r.data;
-        let html = '<p>总条数: ' + page.total + '</p><table><tr><th>senderName</th><th>senderId</th><th>roomId</th><th>content</th><th>createdAt</th></tr>';
+        let html = '<p>' + t('result.total') + page.total + '</p><table><tr><th>senderName</th><th>senderId</th><th>roomId</th><th>content</th><th>createdAt</th></tr>';
         for (const m of page.records) {
             html += '<tr><td>'+escapeHtml(m.senderName)+'</td><td>'+m.senderId+'</td><td>'+m.roomId+'</td><td>'+escapeHtml(m.content)+'</td><td>'+m.createdAt+'</td></tr>';
         }
@@ -611,8 +831,10 @@
     function escapeHtml(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
     function toggleDebug() { document.getElementById('debug').classList.toggle('open'); }
 
-    // Enter 提交登录
+    // 初始化：语言 + Enter 提交登录
     document.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('lang-toggle').textContent = lang === 'zh' ? 'EN' : '中';
+        applyStaticI18n();
         ['reg-username','reg-password'].forEach(id => {
             document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
         });

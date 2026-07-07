@@ -43,7 +43,6 @@ public class ChatMessageConsumer {
                 return;
             }
 
-
             messageService.save(message);
 
             // 如果没有值，就执行 SETNX
@@ -55,7 +54,6 @@ public class ChatMessageConsumer {
                             "EXIST",
                             Duration.ofSeconds(
                                     MESSAGE_TTL_S
-                                    // 这个值要怎么取？我不会
                             )
                     );
 

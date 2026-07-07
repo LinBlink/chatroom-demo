@@ -31,7 +31,7 @@ public interface IUserService extends IService<User> {
     OnlineStatusVO getOnlineStatus();
 
 
-    String getUsernameById(Long aLong);
+    String getUsernameById(Long userId);
 
     Map<Long,String> getUsernamesByIds(List<Long> userIdList);
 }
